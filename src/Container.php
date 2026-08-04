@@ -47,7 +47,17 @@ class Container implements ContainerInterface
              */
 
             try {
-                $dependency = $parameter->getType() && !$parameter->getType()->isBuiltin() ? new ReflectionClass($parameter->getType()->getName()) : null;
+                $type = $parameter->getType();
+                if ($type && !$type->isBuiltin()) {
+                    $typeName = $type->getName();
+                    if ($this->has($typeName)) {
+                        $return[$parameter->name] = $this->get($typeName);
+                        continue;
+                    }
+                    $dependency = new ReflectionClass($typeName);
+                } else {
+                    $dependency = null;
+                }
             } catch (ReflectionException) {
                 throw new ContainerException('Unable to determine parameter (' . $parameter . ') for class: ' . $constructor->getDeclaringClass());
             }
@@ -83,21 +93,11 @@ class Container implements ContainerInterface
             }
 
             /*
-             * Parameter is a class, and its value was not given.
+             * Parameter is a class not in the container.
              * Attempt to resolve it.
-             *
-             * $dependency->name = Namespaced class
              */
 
-            if ($this->has($dependency->name)) { // First, see if an instance of this class exists in the container
-
-                $return[$parameter->name] = $this->get($dependency->name); // Class instance
-
-            } else { // No instance in the container - attempt to resolve
-
-                $return[$parameter->name] = $this->make($dependency->name, $params);
-
-            }
+            $return[$parameter->name] = $this->make($dependency->name, $params);
 
         }
 
@@ -172,14 +172,17 @@ class Container implements ContainerInterface
 
         // Check alias
 
-        if ($this->hasAlias($id) && $this->has($this->aliases[$id])) {
-            return $this->getEntry($this->aliases[$id]);
+        if (isset($this->aliases[$id])) {
+            $resolvedId = $this->aliases[$id];
+            if (isset($this->entries[$resolvedId])) {
+                return $this->getEntry($resolvedId);
+            }
         }
 
-        // No alias
+        // No alias or alias target not found
 
         if (!isset($this->entries[$id])) {
-            throw new NotFoundException('Unable to get entry: ID (' . $id . ') does not exist');
+            throw new NotFoundException($id);
         }
 
         return $this->getEntry($id);
@@ -234,7 +237,7 @@ class Container implements ContainerInterface
 
         // Check alias
 
-        if ($this->hasAlias($id) && isset($this->aliases[$id])) {
+        if (isset($this->aliases[$id])) {
             return true;
         }
 
@@ -250,11 +253,7 @@ class Container implements ContainerInterface
 
     public function remove(string $id): void
     {
-
-        if (isset($this->entries[$id])) {
-            unset($this->entries[$id]);
-        }
-
+        unset($this->entries[$id]);
     }
 
     /**
@@ -310,9 +309,7 @@ class Container implements ContainerInterface
 
     public function removeAlias(string $alias): void
     {
-        if (isset($this->aliases[$alias])) {
-            unset($this->aliases[$alias]);
-        }
+        unset($this->aliases[$alias]);
     }
 
 }
