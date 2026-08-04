@@ -20,7 +20,6 @@ class Container implements ContainerInterface
      * @throws ContainerException
      * @throws NotFoundException
      */
-
     protected function resolveDependencies(ReflectionMethod $constructor, array $params = []): array
     {
 
@@ -41,13 +40,25 @@ class Container implements ContainerInterface
 
             // A value was not passed. Attempt to resolve it
 
-            /*
-             * Depreciated:
-             * $dependency = $parameter->getClass();
-             */
-
             try {
-                $dependency = $parameter->getType() && !$parameter->getType()->isBuiltin() ? new ReflectionClass($parameter->getType()->getName()) : null;
+
+                $type = $parameter->getType();
+
+                if ($type && !$type->isBuiltin()) {
+
+                    $type_name = $type->getName();
+
+                    if ($this->has($type_name)) {
+                        $return[$parameter->name] = $this->get($type_name);
+                        continue;
+                    }
+
+                    $dependency = new ReflectionClass($type_name);
+
+                } else {
+                    $dependency = null;
+                }
+
             } catch (ReflectionException) {
                 throw new ContainerException('Unable to determine parameter (' . $parameter . ') for class: ' . $constructor->getDeclaringClass());
             }
@@ -59,15 +70,6 @@ class Container implements ContainerInterface
                  * but this should be avoided as names can cause conflicts.
                  * Pass the primitive values to the constructor instead.
                  */
-
-                /*
-                if ($this->has($parameter->name)) { // Does parameter exist in container
-
-                    $return[$parameter->name] = $this->get($parameter->name);
-                    continue;
-
-                }
-                */
 
                 if ($parameter->isDefaultValueAvailable()) { // Is a default value available
 
@@ -83,21 +85,11 @@ class Container implements ContainerInterface
             }
 
             /*
-             * Parameter is a class, and its value was not given.
+             * Parameter is a class not in the container.
              * Attempt to resolve it.
-             *
-             * $dependency->name = Namespaced class
              */
 
-            if ($this->has($dependency->name)) { // First, see if an instance of this class exists in the container
-
-                $return[$parameter->name] = $this->get($dependency->name); // Class instance
-
-            } else { // No instance in the container - attempt to resolve
-
-                $return[$parameter->name] = $this->make($dependency->name, $params);
-
-            }
+            $return[$parameter->name] = $this->make($dependency->name, $params);
 
         }
 
@@ -115,7 +107,6 @@ class Container implements ContainerInterface
      * @return void
      * @throws ContainerException
      */
-
     public function set(string $id, $value, bool $overwrite = false): void
     {
 
@@ -132,7 +123,6 @@ class Container implements ContainerInterface
      *
      * @return array
      */
-
     public function getEntries(): array
     {
         return array_keys($this->entries);
@@ -145,7 +135,6 @@ class Container implements ContainerInterface
      * @param string $id
      * @return mixed
      */
-
     protected function getEntry(string $id): mixed
     {
 
@@ -166,20 +155,22 @@ class Container implements ContainerInterface
      * @return mixed
      * @throws NotFoundException
      */
-
     public function get(string $id): mixed
     {
 
         // Check alias
 
-        if ($this->hasAlias($id) && $this->has($this->aliases[$id])) {
-            return $this->getEntry($this->aliases[$id]);
+        if (isset($this->aliases[$id])) {
+            $resolvedId = $this->aliases[$id];
+            if (isset($this->entries[$resolvedId])) {
+                return $this->getEntry($resolvedId);
+            }
         }
 
-        // No alias
+        // No alias or alias target not found
 
         if (!isset($this->entries[$id])) {
-            throw new NotFoundException('Unable to get entry: ID (' . $id . ') does not exist');
+            throw new NotFoundException($id);
         }
 
         return $this->getEntry($id);
@@ -195,7 +186,6 @@ class Container implements ContainerInterface
      * @throws ContainerException
      * @throws NotFoundException
      */
-
     public function make(string $class, array $params = []): mixed
     {
 
@@ -228,13 +218,12 @@ class Container implements ContainerInterface
      * @param string $id (ID or alias)
      * @return bool
      */
-
     public function has(string $id): bool
     {
 
         // Check alias
 
-        if ($this->hasAlias($id) && isset($this->aliases[$id])) {
+        if (isset($this->aliases[$id])) {
             return true;
         }
 
@@ -247,14 +236,9 @@ class Container implements ContainerInterface
      * @param string $id
      * @return void
      */
-
     public function remove(string $id): void
     {
-
-        if (isset($this->entries[$id])) {
-            unset($this->entries[$id]);
-        }
-
+        unset($this->entries[$id]);
     }
 
     /**
@@ -266,7 +250,6 @@ class Container implements ContainerInterface
      * @return void
      * @throws ContainerException
      */
-
     public function setAlias(string $alias, string $id, bool $overwrite = false): void
     {
 
@@ -283,7 +266,6 @@ class Container implements ContainerInterface
      *
      * @return array
      */
-
     public function getAliases(): array
     {
         return $this->aliases;
@@ -295,7 +277,6 @@ class Container implements ContainerInterface
      * @param string $alias
      * @return bool
      */
-
     public function hasAlias(string $alias): bool
     {
         return isset($this->aliases[$alias]);
@@ -307,12 +288,9 @@ class Container implements ContainerInterface
      * @param string $alias
      * @return void
      */
-
     public function removeAlias(string $alias): void
     {
-        if (isset($this->aliases[$alias])) {
-            unset($this->aliases[$alias]);
-        }
+        unset($this->aliases[$alias]);
     }
 
 }
