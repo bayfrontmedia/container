@@ -20,7 +20,6 @@ class Container implements ContainerInterface
      * @throws ContainerException
      * @throws NotFoundException
      */
-
     protected function resolveDependencies(ReflectionMethod $constructor, array $params = []): array
     {
 
@@ -41,23 +40,25 @@ class Container implements ContainerInterface
 
             // A value was not passed. Attempt to resolve it
 
-            /*
-             * Depreciated:
-             * $dependency = $parameter->getClass();
-             */
-
             try {
+
                 $type = $parameter->getType();
+
                 if ($type && !$type->isBuiltin()) {
-                    $typeName = $type->getName();
-                    if ($this->has($typeName)) {
-                        $return[$parameter->name] = $this->get($typeName);
+
+                    $type_name = $type->getName();
+
+                    if ($this->has($type_name)) {
+                        $return[$parameter->name] = $this->get($type_name);
                         continue;
                     }
-                    $dependency = new ReflectionClass($typeName);
+
+                    $dependency = new ReflectionClass($type_name);
+
                 } else {
                     $dependency = null;
                 }
+
             } catch (ReflectionException) {
                 throw new ContainerException('Unable to determine parameter (' . $parameter . ') for class: ' . $constructor->getDeclaringClass());
             }
@@ -69,15 +70,6 @@ class Container implements ContainerInterface
                  * but this should be avoided as names can cause conflicts.
                  * Pass the primitive values to the constructor instead.
                  */
-
-                /*
-                if ($this->has($parameter->name)) { // Does parameter exist in container
-
-                    $return[$parameter->name] = $this->get($parameter->name);
-                    continue;
-
-                }
-                */
 
                 if ($parameter->isDefaultValueAvailable()) { // Is a default value available
 
@@ -115,7 +107,6 @@ class Container implements ContainerInterface
      * @return void
      * @throws ContainerException
      */
-
     public function set(string $id, $value, bool $overwrite = false): void
     {
 
@@ -132,7 +123,6 @@ class Container implements ContainerInterface
      *
      * @return array
      */
-
     public function getEntries(): array
     {
         return array_keys($this->entries);
@@ -145,7 +135,6 @@ class Container implements ContainerInterface
      * @param string $id
      * @return mixed
      */
-
     protected function getEntry(string $id): mixed
     {
 
@@ -166,7 +155,6 @@ class Container implements ContainerInterface
      * @return mixed
      * @throws NotFoundException
      */
-
     public function get(string $id): mixed
     {
 
@@ -198,7 +186,6 @@ class Container implements ContainerInterface
      * @throws ContainerException
      * @throws NotFoundException
      */
-
     public function make(string $class, array $params = []): mixed
     {
 
@@ -231,7 +218,6 @@ class Container implements ContainerInterface
      * @param string $id (ID or alias)
      * @return bool
      */
-
     public function has(string $id): bool
     {
 
@@ -250,7 +236,6 @@ class Container implements ContainerInterface
      * @param string $id
      * @return void
      */
-
     public function remove(string $id): void
     {
         unset($this->entries[$id]);
@@ -265,7 +250,6 @@ class Container implements ContainerInterface
      * @return void
      * @throws ContainerException
      */
-
     public function setAlias(string $alias, string $id, bool $overwrite = false): void
     {
 
@@ -282,7 +266,6 @@ class Container implements ContainerInterface
      *
      * @return array
      */
-
     public function getAliases(): array
     {
         return $this->aliases;
@@ -294,7 +277,6 @@ class Container implements ContainerInterface
      * @param string $alias
      * @return bool
      */
-
     public function hasAlias(string $alias): bool
     {
         return isset($this->aliases[$alias]);
@@ -306,7 +288,6 @@ class Container implements ContainerInterface
      * @param string $alias
      * @return void
      */
-
     public function removeAlias(string $alias): void
     {
         unset($this->aliases[$alias]);
