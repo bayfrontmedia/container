@@ -7,7 +7,6 @@ namespace Bayfront\Container;
 use Closure;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
-use ReflectionException;
 use ReflectionNamedType;
 use ReflectionParameter;
 
@@ -293,21 +292,15 @@ class Container implements ContainerInterface
         }
 
         if ($this->getParameters($reflection) === []) {
-
-            try {
-                return $reflection->newInstance();
-            } catch (ReflectionException $e) {
-                throw new ContainerException('Unable to make class: ' . $class . ' - ' . $e->getMessage(), 0, $e);
-            }
-
+            /** @noinspection PhpUnhandledExceptionInspection */
+            return $reflection->newInstance();
         }
 
         $this->resolvingClasses[$class] = true;
 
         try {
+            /** @noinspection PhpUnhandledExceptionInspection */
             return $reflection->newInstanceArgs($this->resolveArguments($reflection, $params));
-        } catch (ReflectionException $e) {
-            throw new ContainerException('Unable to make class: ' . $class . ' - ' . $e->getMessage(), 0, $e);
         } finally {
             unset($this->resolvingClasses[$class]);
         }
