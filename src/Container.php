@@ -7,6 +7,7 @@ namespace Bayfront\Container;
 use Closure;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
+use ReflectionException;
 use ReflectionNamedType;
 use ReflectionParameter;
 
@@ -209,7 +210,7 @@ class Container implements ContainerInterface
      *
      * @param string $id
      * @param mixed $value
-     * @param bool $overwrite (If false, a ContainerException is thrown if an entry with the same ID already exists)
+     * @param bool $overwrite If false, a ContainerException is thrown if an entry with the same ID already exists
      * @return void
      * @throws ContainerException
      */
@@ -261,15 +262,23 @@ class Container implements ContainerInterface
 
     /**
      * Makes and returns a new class instance, automatically injecting dependencies.
-     * Dependencies existing in the container are used, other classes are made recursively.
+     * A new instance is returned on every call.
+     *
+     * Each constructor parameter is resolved using the first available of:
+     * a value in $params, a container entry (or alias) matching its class type,
+     * a new instance of its class (made recursively, without $params),
+     * its default value, or null if its type is nullable.
+     *
+     * Exceptions thrown by constructors or container closures are not caught.
      *
      * @template T of object
      * @param class-string<T> $class
-     * @param array<string, mixed> $params (Constructor arguments, keyed by parameter name)
+     * @param array<string, mixed> $params Constructor arguments, keyed by parameter name
      * @return T
-     * @throws ContainerException
+     * @throws ContainerException If the class does not exist or is not instantiable,
+     *     a parameter cannot be resolved, or a circular dependency is detected
      */
-    public function make(string $class, array $params = []): mixed
+    public function make(string $class, array $params = []): object
     {
 
         if (isset($this->resolvingClasses[$class])) {
@@ -284,13 +293,21 @@ class Container implements ContainerInterface
         }
 
         if ($this->getParameters($reflection) === []) {
-            return $reflection->newInstance();
+
+            try {
+                return $reflection->newInstance();
+            } catch (ReflectionException $e) {
+                throw new ContainerException('Unable to make class: ' . $class . ' - ' . $e->getMessage(), 0, $e);
+            }
+
         }
 
         $this->resolvingClasses[$class] = true;
 
         try {
             return $reflection->newInstanceArgs($this->resolveArguments($reflection, $params));
+        } catch (ReflectionException $e) {
+            throw new ContainerException('Unable to make class: ' . $class . ' - ' . $e->getMessage(), 0, $e);
         } finally {
             unset($this->resolvingClasses[$class]);
         }
@@ -300,7 +317,7 @@ class Container implements ContainerInterface
     /**
      * Can an entry be resolved using get() with this ID or alias?
      *
-     * @param string $id (ID or alias)
+     * @param string $id ID or alias
      * @return bool
      */
     public function has(string $id): bool
@@ -325,7 +342,7 @@ class Container implements ContainerInterface
      *
      * @param string $alias
      * @param string $id
-     * @param bool $overwrite (If false, a ContainerException is thrown if an alias with the same name already exists)
+     * @param bool $overwrite If false, a ContainerException is thrown if an alias with the same name already exists
      * @return void
      * @throws ContainerException
      */
