@@ -6,6 +6,7 @@ An easy to use PSR-11 compatible dependency injection container.
 - [Author](#author)
 - [Requirements](#requirements)
 - [Installation](#installation)
+- [Tests](#tests)
 - [Usage](#usage)
 
 ## License
@@ -21,7 +22,7 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ## Requirements
 
-* PHP `^8.0` (Tested up to `8.4`)
+* PHP `^8.4`
 
 ## Installation
 
@@ -29,20 +30,31 @@ This project is open source and available under the [MIT License](LICENSE).
 composer require bayfrontmedia/container
 ```
 
+## Tests
+
+```shell
+composer install
+composer test
+composer analyse
+```
+
 ## Usage
 
 ### Start using the container
 
-```
-use Bayfront\Container;
+```php
+use Bayfront\Container\Container;
 
 $container = new Container();
 ```
 
+> **Security note:** IDs, aliases and class names passed to the container should come from your own code, never from user input.
+> `make()` will instantiate any class it is given.
+
 ### Public methods
 
 - [set](#set)
-- [getEntries](#getentries)
+- [getIds](#getids)
 - [get](#get)
 - [make](#make)
 - [has](#has)
@@ -52,15 +64,13 @@ $container = new Container();
 - [hasAlias](#hasalias)
 - [removeAlias](#removealias)
 
-<hr />
-
-### set
+## set
 
 **Description:**
 
 Set an entry into the container.
 
-Anonymous functions (closures) are called on the first `get()`.
+Anonymous functions (closures) are called on the first `get()`, and the result is saved.
 
 **Parameters:**
 
@@ -121,15 +131,19 @@ $container->set('Fully\Namespaced\ClassName', function (ContainerInterface $cont
 
 $class = new ClassName();
 $container->set('ClassName', $class);
+
+// To store a closure itself (rather than its result), wrap it in another closure
+
+$container->set('callback', fn() => function () {
+    // ...
+});
 ```
 
-<hr />
-
-### getEntries
+## getIds
 
 **Description:**
 
-Returns an array of all ID's existing in the container.
+Returns an array of all entry IDs existing in the container.
 
 **Parameters:**
 
@@ -142,12 +156,10 @@ Returns an array of all ID's existing in the container.
 **Example:**
 
 ```php
-$entries = $container->getEntries();
+$ids = $container->getIds();
 ```
 
-<hr />
-
-### get
+## get
 
 **Description:**
 
@@ -163,7 +175,8 @@ Get an entry from the container by its ID or alias.
 
 **Throws:**
 
-- `Bayfront\Container\NotFoundException`
+- `Bayfront\Container\NotFoundException`: If the ID or alias does not exist
+- `Bayfront\Container\ContainerException`: If a closure references itself while being resolved
 
 **Example:**
 
@@ -171,27 +184,33 @@ Get an entry from the container by its ID or alias.
 $service = $container->get('Fully\Namespaced\ClassName');
 ```
 
-<hr />
-
-### make
+## make
 
 **Description:**
 
-Makes and returns a new class instance, automatically injecting dependencies which exist in the container.
+Makes and returns a new class instance, automatically injecting dependencies.
+
+Each constructor parameter is resolved in this order:
+
+1. A value given in `$params`, keyed by parameter name (`null` is allowed)
+2. A container entry (or alias) matching the parameter's class or interface type
+3. A new instance of the parameter's class, made recursively (`$params` are not passed on)
+4. The parameter's default value
+5. `null`, if the parameter's type is nullable
 
 **Parameters:**
 
 - `$class` (string)
-- `$params = []` (array): Additional parameters to pass to the class constructor.
+- `$params = []` (array): Constructor arguments, keyed by parameter name.
 
 **Returns:**
 
-- (mixed)
+- (object)
 
 **Throws:**
 
-- `Bayfront\Container\ContainerException`
-- `Bayfront\Container\NotFoundException`
+- `Bayfront\Container\ContainerException`: If the class does not exist or cannot be instantiated, 
+a parameter cannot be resolved, or a circular dependency is detected
 
 **Example:**
 
@@ -199,13 +218,8 @@ Makes and returns a new class instance, automatically injecting dependencies whi
 
 class ClassName {
 
-    protected $service;
-    protected $config;
-    
-    public function __construct(AnotherService $service, array $config)
+    public function __construct(protected AnotherService $service, protected array $config)
     {
-        $this->service = $service;
-        $this->config = $config;
     }
 
 }
@@ -215,14 +229,28 @@ $instance = $container->make('Fully\Namespaced\ClassName', [
 ]);
 ```
 
-<hr />
+`make()` returns a new instance every time it is called.
+For services which are used more than once, it is much faster to make the instance once and save it in the container:
 
-### has
+```php
+$container->set('Fully\Namespaced\ClassName', function (Container $container) {
+    return $container->make('Fully\Namespaced\ClassName', [
+        'config' => []
+    ]);
+});
+
+$instance = $container->get('Fully\Namespaced\ClassName'); // Made on first use, then reused
+```
+
+This also speeds up making other classes which depend on it, as dependencies which exist in the container are injected without being made again.
+
+## has
 
 **Description:**
 
-Does entry or alias exist in the container?
-(ie: Can an entry be resolved using `get()` with this ID?)
+Can an entry be resolved using `get()` with this ID or alias?
+
+An alias whose target does not exist returns `false`.
 
 **Parameters:**
 
@@ -240,13 +268,13 @@ if ($container->has('Fully\Namespaced\ClassName')) {
 }
 ```
 
-<hr />
-
-### remove
+## remove
 
 **Description:**
 
 Remove entry from container, if existing.
+
+Aliases pointing to the entry are kept, but will not resolve until the entry is set again.
 
 **Parameters:**
 
@@ -262,13 +290,13 @@ Remove entry from container, if existing.
 $container->remove('Fully\Namespaced\ClassName');
 ```
 
-<hr />
-
-### setAlias
+## setAlias
 
 **Description:**
 
 Set an alias for a given ID.
+
+The ID may also be another alias.
 
 **Parameters:**
 
@@ -297,15 +325,14 @@ In addition, aliases allow you to bind an interface to an implementation.
 For example:
 
 ```php
-$container->setAlias('Fully\Namespaced\Implementation', 'Fully\Namespaced\Interface');
+$container->set('Fully\Namespaced\Implementation', new Implementation());
+$container->setAlias('Fully\Namespaced\Interface', 'Fully\Namespaced\Implementation');
 ```
 
-Now, whenever a class requires an implementation of `Fully\Namespaced\Interface`,
-an instance of `Fully\Namespaced\Implementation` will be returned, if existing in the container.
+Now, whenever a class requires `Fully\Namespaced\Interface`,
+the `Fully\Namespaced\Implementation` entry will be injected.
 
-<hr />
-
-### getAliases
+## getAliases
 
 **Description:**
 
@@ -325,9 +352,7 @@ Returns an array of all existing aliases.
 $aliases = $container->getAliases();
 ```
 
-<hr />
-
-### hasAlias
+## hasAlias
 
 **Description:**
 
@@ -349,9 +374,7 @@ if ($container->hasAlias('alias')) {
 }
 ```
 
-<hr />
-
-### removeAlias
+## removeAlias
 
 **Description:**
 
