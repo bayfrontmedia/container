@@ -204,7 +204,8 @@ class Container implements ContainerInterface
 
     /**
      * Set an entry into the container.
-     * Closures are called on the first get(), and the result is saved.
+     * Closures are called the first time the entry is used (by get(), or when injected by make()),
+     * and the result is saved.
      * To store a closure itself, wrap it in another closure.
      *
      * @param string $id
@@ -221,6 +222,56 @@ class Container implements ContainerInterface
         }
 
         $this->entries[$id] = $value;
+
+    }
+
+
+    /**
+     * Makes and returns a new class instance, automatically injecting dependencies.
+     * A new instance is returned on every call.
+     *
+     * Each constructor parameter is resolved using the first available of:
+     * a value in $params, a container entry (or alias) matching its class type,
+     * a new instance of its class (made recursively, without $params),
+     * its default value, or null if its type is nullable.
+     *
+     * Exceptions thrown by constructors or container closures are not caught.
+     *
+     * @template T of object
+     * @param class-string<T> $class
+     * @param array<string, mixed> $params Constructor arguments, keyed by parameter name
+     * @return T
+     * @throws ContainerException If the class does not exist or is not instantiable,
+     *     a parameter cannot be resolved, or a circular dependency is detected
+     * @noinspection PhpDocMissingThrowsInspection
+     */
+    public function make(string $class, array $params = []): object
+    {
+
+        if (isset($this->resolvingClasses[$class])) {
+            throw new ContainerException('Circular dependency detected: ' . implode(' -> ', [...array_keys($this->resolvingClasses), $class]));
+        }
+
+        /** @var ReflectionClass<T>|null $reflection */
+        $reflection = $this->reflect($class);
+
+        if ($reflection === null) {
+            throw new ContainerException('Unable to make class: class (' . $class . ') does not exist or is not instantiable');
+        }
+
+        if ($this->getParameters($reflection) === []) {
+            /** @noinspection PhpUnhandledExceptionInspection */
+            return $reflection->newInstance();
+        }
+
+        $this->resolvingClasses[$class] = true;
+
+        try {
+            /** @noinspection PhpUnhandledExceptionInspection */
+            return $reflection->newInstanceArgs($this->resolveArguments($reflection, $params));
+        } finally {
+            unset($this->resolvingClasses[$class]);
+        }
 
     }
 
@@ -256,54 +307,6 @@ class Container implements ContainerInterface
         }
 
         return $this->getEntry($resolvedId);
-
-    }
-
-    /**
-     * Makes and returns a new class instance, automatically injecting dependencies.
-     * A new instance is returned on every call.
-     *
-     * Each constructor parameter is resolved using the first available of:
-     * a value in $params, a container entry (or alias) matching its class type,
-     * a new instance of its class (made recursively, without $params),
-     * its default value, or null if its type is nullable.
-     *
-     * Exceptions thrown by constructors or container closures are not caught.
-     *
-     * @template T of object
-     * @param class-string<T> $class
-     * @param array<string, mixed> $params Constructor arguments, keyed by parameter name
-     * @return T
-     * @throws ContainerException If the class does not exist or is not instantiable,
-     *     a parameter cannot be resolved, or a circular dependency is detected
-     */
-    public function make(string $class, array $params = []): object
-    {
-
-        if (isset($this->resolvingClasses[$class])) {
-            throw new ContainerException('Circular dependency detected: ' . implode(' -> ', [...array_keys($this->resolvingClasses), $class]));
-        }
-
-        /** @var ReflectionClass<T>|null $reflection */
-        $reflection = $this->reflect($class);
-
-        if ($reflection === null) {
-            throw new ContainerException('Unable to make class: class (' . $class . ') does not exist or is not instantiable');
-        }
-
-        if ($this->getParameters($reflection) === []) {
-            /** @noinspection PhpUnhandledExceptionInspection */
-            return $reflection->newInstance();
-        }
-
-        $this->resolvingClasses[$class] = true;
-
-        try {
-            /** @noinspection PhpUnhandledExceptionInspection */
-            return $reflection->newInstanceArgs($this->resolveArguments($reflection, $params));
-        } finally {
-            unset($this->resolvingClasses[$class]);
-        }
 
     }
 

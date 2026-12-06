@@ -48,15 +48,15 @@ use Bayfront\Container\Container;
 $container = new Container();
 ```
 
-> **Security note:** IDs, aliases and class names passed to the container should come from your own code, never from user input.
-> `make()` will instantiate any class it is given.
+> **Security note:** IDs, aliases and class names passed to the container should come from your own code, 
+> never from user input. `make()` will instantiate any class it is given.
 
 ### Public methods
 
 - [set](#set)
+- [make](#make)
 - [getIds](#getids)
 - [get](#get)
-- [make](#make)
 - [has](#has)
 - [remove](#remove)
 - [setAlias](#setalias)
@@ -70,7 +70,8 @@ $container = new Container();
 
 Set an entry into the container.
 
-Anonymous functions (closures) are called on the first `get()`, and the result is saved.
+Anonymous functions (closures) are called the first time the entry is used (by `get()`, or when injected by `make()`), 
+and the result is saved.
 
 **Parameters:**
 
@@ -94,11 +95,11 @@ Any type of value can be set in the container.
 Services with dependencies can be set using an anonymous function (a `\Closure`)
 which returns an instance of the class. 
 
-The first time a service is requested from the container using `get()`, 
+The first time a service is requested from the container using `get()` (or injected by `make()`), 
 the anonymous function is called and the result is saved. 
 On subsequent calls, the same ID always returns the same result.
 
-The anonymous function always calls the container instance as the first argument. 
+The anonymous function is always passed the container instance as its first argument. 
 This allows you to reference other items from the container, if needed. 
 If you do not need access to the container, the parameter may be omitted from the function signature.
 
@@ -139,6 +140,70 @@ $container->set('callback', fn() => function () {
 });
 ```
 
+
+## make
+
+**Description:**
+
+Makes and returns a new class instance, automatically injecting dependencies.
+A new instance is returned on every call.
+
+Each constructor parameter is resolved in this order:
+
+1. A value given in `$params`, keyed by parameter name (`null` is allowed)
+2. A container entry (or alias) matching the parameter's class or interface type
+3. A new instance of the parameter's class, made recursively (`$params` are not passed on)
+4. The parameter's default value
+5. `null`, if the parameter's type is nullable
+
+Exceptions thrown by constructors or container closures are not caught.
+
+**Parameters:**
+
+- `$class` (string): Fully namespaced class name
+- `$params = []` (array): Constructor arguments, keyed by parameter name.
+
+**Returns:**
+
+- (object)
+
+**Throws:**
+
+- `Bayfront\Container\ContainerException`: If the class does not exist or cannot be instantiated,
+  a parameter cannot be resolved, or a circular dependency is detected
+
+**Example:**
+
+```php
+
+class ClassName {
+
+    public function __construct(protected AnotherService $service, protected array $config)
+    {
+    }
+
+}
+
+$instance = $container->make('Fully\Namespaced\ClassName', [
+    'config' => []
+]);
+```
+
+For services which are used more than once, it is much faster to make the instance once and save it in the container:
+
+```php
+$container->set('Fully\Namespaced\ClassName', function (Container $container) {
+    return $container->make('Fully\Namespaced\ClassName', [
+        'config' => []
+    ]);
+});
+
+$instance = $container->get('Fully\Namespaced\ClassName'); // Made on first use, then reused
+```
+
+This also speeds up making other classes which depend on it,
+as dependencies which exist in the container are injected without being made again.
+
 ## getIds
 
 **Description:**
@@ -151,7 +216,7 @@ Returns an array of all entry IDs existing in the container.
 
 **Returns:**
 
-- (array)
+- (array): List of entry IDs
 
 **Example:**
 
@@ -183,66 +248,6 @@ Get an entry from the container by its ID or alias.
 ```php
 $service = $container->get('Fully\Namespaced\ClassName');
 ```
-
-## make
-
-**Description:**
-
-Makes and returns a new class instance, automatically injecting dependencies.
-
-Each constructor parameter is resolved in this order:
-
-1. A value given in `$params`, keyed by parameter name (`null` is allowed)
-2. A container entry (or alias) matching the parameter's class or interface type
-3. A new instance of the parameter's class, made recursively (`$params` are not passed on)
-4. The parameter's default value
-5. `null`, if the parameter's type is nullable
-
-**Parameters:**
-
-- `$class` (string)
-- `$params = []` (array): Constructor arguments, keyed by parameter name.
-
-**Returns:**
-
-- (object)
-
-**Throws:**
-
-- `Bayfront\Container\ContainerException`: If the class does not exist or cannot be instantiated, 
-a parameter cannot be resolved, or a circular dependency is detected
-
-**Example:**
-
-```php
-
-class ClassName {
-
-    public function __construct(protected AnotherService $service, protected array $config)
-    {
-    }
-
-}
-
-$instance = $container->make('Fully\Namespaced\ClassName', [
-    'config' => []
-]);
-```
-
-`make()` returns a new instance every time it is called.
-For services which are used more than once, it is much faster to make the instance once and save it in the container:
-
-```php
-$container->set('Fully\Namespaced\ClassName', function (Container $container) {
-    return $container->make('Fully\Namespaced\ClassName', [
-        'config' => []
-    ]);
-});
-
-$instance = $container->get('Fully\Namespaced\ClassName'); // Made on first use, then reused
-```
-
-This also speeds up making other classes which depend on it, as dependencies which exist in the container are injected without being made again.
 
 ## has
 
@@ -319,8 +324,8 @@ Otherwise, it will be overwritten.
 $container->setAlias('alias', 'Fully\Namespaced\ClassName');
 ```
 
-One benefit of aliases is that they allow you to retrieve entries from the container in a concise, easy to remember manner.
-In addition, aliases allow you to bind an interface to an implementation.
+One benefit of aliases is that they allow you to retrieve entries from the container in a concise, 
+easy to remember manner. In addition, aliases allow you to bind an interface to an implementation.
 
 For example:
 
@@ -344,7 +349,7 @@ Returns an array of all existing aliases.
 
 **Returns:**
 
-- (array)
+- (array): Alias => ID
 
 **Example:**
 

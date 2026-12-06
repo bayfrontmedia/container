@@ -1,3 +1,4 @@
+<!--suppress MarkdownUnresolvedLinkLabel -->
 # Changelog
 
 All notable changes to this project will be documented in this file.
@@ -12,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities
 
-## [4.0.0] - Unreleased
+## [4.0.0] - 2026.12.06
 
 ### Added
 
@@ -25,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Requires PHP `^8.4`.
 - Renamed `getEntries` to `getIds`.
+- `make()` now returns `object` (previously `mixed`), with generic type annotations for static analysis.
 - `has()` only returns `true` when `get()` can resolve the ID.
 - Entries set to `null` now exist in the container.
 - Explicit `null` values passed to `make()` are used.
@@ -32,7 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `make()` no longer passes `$params` to nested dependencies.
 - Overwrite checks in `set()` and `setAlias()` only consider entries and aliases, respectively.
 - When an entry and an alias share the same name, the entry takes precedence.
-- Performance improvements: faster lookups of existing entries, and constructor parameters are cached per class, making `make()` faster.
+- Performance improvements: faster lookups of existing entries, and constructor parameters are cached per class, 
+making `make()` faster.
 
 ### Fixed
 
