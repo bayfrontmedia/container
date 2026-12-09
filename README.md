@@ -6,6 +6,7 @@ An easy to use PSR-11 compatible dependency injection container.
 - [Author](#author)
 - [Requirements](#requirements)
 - [Installation](#installation)
+- [Tests](#tests)
 - [Usage](#usage)
 
 ## License
@@ -21,20 +22,28 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ## Requirements
 
-* PHP `^8.0` (Tested up to `8.4`)
+- PHP `^8.0` (Tested up to `8.5`)
 
 ## Installation
 
-```
+```shell
 composer require bayfrontmedia/container
+```
+
+## Tests
+
+```shell
+composer install
+composer test
+composer analyse
 ```
 
 ## Usage
 
 ### Start using the container
 
-```
-use Bayfront\Container;
+```php
+use Bayfront\Container\Container;
 
 $container = new Container();
 ```
@@ -42,6 +51,7 @@ $container = new Container();
 ### Public methods
 
 - [set](#set)
+- [getIds](#getids)
 - [getEntries](#getentries)
 - [get](#get)
 - [make](#make)
@@ -125,9 +135,33 @@ $container->set('ClassName', $class);
 
 <hr />
 
+### getIds
+
+**Description:**
+
+Returns an array of all ID's existing in the container.
+
+**Parameters:**
+
+- None.
+
+**Returns:**
+
+- (array)
+
+**Example:**
+
+```php
+$ids = $container->getIds();
+```
+
+<hr />
+
 ### getEntries
 
 **Description:**
+
+**Deprecated:** Use [getIds](#getids) instead.
 
 Returns an array of all ID's existing in the container.
 
@@ -178,6 +212,19 @@ $service = $container->get('Fully\Namespaced\ClassName');
 **Description:**
 
 Makes and returns a new class instance, automatically injecting dependencies which exist in the container.
+
+Each constructor parameter is resolved using the first available of:
+
+1. A value in `$params` (`null` values are ignored)
+2. A container entry (or alias) matching its class type
+3. A new instance of its class, made recursively (`$params` are also passed to the nested class)
+4. Its default value
+5. `null`, if its type is nullable
+
+A variadic parameter with no value is left empty.
+
+A `ContainerException` is thrown if the class does not exist or is not instantiable,
+a parameter cannot be resolved, or a circular dependency is detected.
 
 **Parameters:**
 
@@ -270,6 +317,9 @@ $container->remove('Fully\Namespaced\ClassName');
 
 Set an alias for a given ID.
 
+An alias may point to another alias.
+An alias takes precedence over an entry with the same name.
+
 **Parameters:**
 
 - `$alias` (string)
@@ -297,7 +347,7 @@ In addition, aliases allow you to bind an interface to an implementation.
 For example:
 
 ```php
-$container->setAlias('Fully\Namespaced\Implementation', 'Fully\Namespaced\Interface');
+$container->setAlias('Fully\Namespaced\Interface', 'Fully\Namespaced\Implementation');
 ```
 
 Now, whenever a class requires an implementation of `Fully\Namespaced\Interface`,

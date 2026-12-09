@@ -4,11 +4,17 @@ namespace Bayfront\Container;
 
 use Exception;
 use Psr\Container\NotFoundExceptionInterface;
+use Throwable;
 
 class NotFoundException extends Exception implements NotFoundExceptionInterface
 {
 
-    public function __construct($resource, $code = 0, ?Exception $previous = NULL)
+    /**
+     * @param string $resource
+     * @param int $code
+     * @param Throwable|null $previous
+     */
+    public function __construct($resource, $code = 0, ?Throwable $previous = NULL)
     {
 
         $message = sprintf('Resource not found in container: %s', $resource);
