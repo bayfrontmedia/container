@@ -34,5 +34,18 @@
     "psr-4": {
       "Bayfront\\Container\\": "src/"
     }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Bayfront\\Container\\Tests\\": "tests/"
+    }
+  },
+  "require-dev": {
+    "phpstan/phpstan": "^2.0",
+    "phpunit/phpunit": "^9.6"
+  },
+  "scripts": {
+    "analyse": "phpstan analyse",
+    "test": "phpunit"
   }
 }
