@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `make()` falls back to a parameter's default value when its class cannot be instantiated.
 - Performance improvements: `get()` is faster, and `make()` caches constructor details per class 
-  (shared by all containers), making repeated calls around 30-45% faster. 
+  (shared by all containers), making repeated calls around 25-40% faster. 
   The first `make()` of each class in a process is slower (around 0.2µs per class).
 - `make()` makes a class which is not in the container when its alias cannot be resolved, 
   instead of throwing a `NotFoundException`.

@@ -8,12 +8,13 @@ use Bayfront\Container\NotFoundException;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionException;
+use ReflectionMethod;
 use stdClass;
 
 class ContainerTest extends TestCase
 {
 
-    private Container $container;
+    protected Container $container;
 
     protected function setUp(): void
     {
@@ -331,6 +332,47 @@ class ContainerTest extends TestCase
         $this->assertSame('x', $args['name']);
     }
 
+    public function testSubclassGetOverrideIsUsedByMake(): void
+    {
+        $dep = new NoConstructor();
+        $container = new OverridingContainer();
+        $container->provided[NoConstructor::class] = $dep;
+
+        $obj = $container->make(WithDependency::class, ['name' => 'x']);
+        $this->assertInstanceOf(WithDependency::class, $obj);
+        $this->assertSame($dep, $obj->dep);
+    }
+
+    public function testSubclassGetEntryOverrideIsUsedByGet(): void
+    {
+        $container = new OverridingContainer();
+        $container->set('a', 'value');
+        $container->setAlias('b', 'a');
+        $this->assertSame('entry:value', $container->get('a'));
+        $this->assertSame('entry:value', $container->get('b'));
+    }
+
+    public function testSubclassResolveDependenciesOverrideIsUsedByMake(): void
+    {
+        $container = new OverridingContainer();
+
+        $obj = $container->make(WithDependency::class);
+        $this->assertInstanceOf(WithDependency::class, $obj);
+        $this->assertSame('injected', $obj->name);
+
+        $obj = $container->make(ZeroParameterConstructor::class);
+        $this->assertInstanceOf(ZeroParameterConstructor::class, $obj);
+        $this->assertSame(1, $container->resolveDependenciesCalls[ZeroParameterConstructor::class]);
+    }
+
+    public function testSubclassMakesUnregisteredClassesRecursively(): void
+    {
+        $container = new OverridingContainer();
+        $obj = $container->make(Outer::class, ['name' => 'outer']);
+        $this->assertInstanceOf(Outer::class, $obj);
+        $this->assertSame('outer', $obj->inner->name);
+    }
+
     public function testContainersDoNotShareEntriesWhenMaking(): void
     {
         $dep = new NoConstructor();
@@ -476,4 +518,50 @@ class ThrowsReflectionExceptionWithDependency
     {
         throw new ReflectionException('From constructor');
     }
+}
+
+class ZeroParameterConstructor
+{
+    public function __construct()
+    {
+    }
+}
+
+class OverridingContainer extends Container
+{
+
+    /** @var array<string, mixed> */
+    public array $provided = [];
+
+    /** @var array<string, int> */
+    public array $resolveDependenciesCalls = [];
+
+    public function has(string $id): bool
+    {
+        return isset($this->provided[$id]) || parent::has($id);
+    }
+
+    public function get(string $id): mixed
+    {
+        return array_key_exists($id, $this->provided) ? $this->provided[$id] : parent::get($id);
+    }
+
+    protected function getEntry(string $id): mixed
+    {
+        $entry = parent::getEntry($id);
+        return is_string($entry) ? 'entry:' . $entry : $entry;
+    }
+
+    protected function resolveDependencies(ReflectionMethod $constructor, array $params = []): array
+    {
+        $class = $constructor->getDeclaringClass()->getName();
+        $this->resolveDependenciesCalls[$class] = ($this->resolveDependenciesCalls[$class] ?? 0) + 1;
+
+        if ($class === WithDependency::class && !isset($params['name'])) {
+            $params['name'] = 'injected';
+        }
+
+        return parent::resolveDependencies($constructor, $params);
+    }
+
 }

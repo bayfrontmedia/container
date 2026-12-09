@@ -28,6 +28,9 @@ class Container implements ContainerInterface
      */
     private static array $classes = [];
 
+    /** @var array<string, ReflectionMethod|null> Instantiable class => constructor */
+    private static array $constructors = [];
+
     /** @var array<string, true> Classes currently being made */
     private array $resolvingClasses = [];
 
@@ -113,7 +116,10 @@ class Container implements ContainerInterface
             return null;
         }
 
-        return self::$classes[$class] = self::describeParameters($reflection->getConstructor()?->getParameters() ?? []);
+        $constructor = $reflection->getConstructor();
+        self::$constructors[$class] = $constructor;
+
+        return self::$classes[$class] = self::describeParameters($constructor?->getParameters() ?? []);
 
     }
 
@@ -147,7 +153,16 @@ class Container implements ContainerInterface
 
                 // Entry (or alias) exists in the container
 
-                if (!isset($this->aliases[$typeName])) {
+                if (static::class !== self::class) {
+
+                    // Subclasses may override has() and get()
+
+                    if ($this->has($typeName) && (!isset($this->aliases[$typeName]) || $this->resolveAlias($typeName) !== null)) {
+                        $args[$name] = $this->get($typeName);
+                        continue;
+                    }
+
+                } else if (!isset($this->aliases[$typeName])) {
 
                     if (isset($this->entries[$typeName])) {
                         $entry = $this->entries[$typeName];
@@ -287,7 +302,7 @@ class Container implements ContainerInterface
 
             $entry = $this->entries[$id];
 
-            return $entry instanceof Closure ? $this->getEntry($id) : $entry;
+            return $entry instanceof Closure || static::class !== self::class ? $this->getEntry($id) : $entry;
 
         }
 
@@ -307,7 +322,7 @@ class Container implements ContainerInterface
 
         $entry = $this->entries[$target];
 
-        return $entry instanceof Closure ? $this->getEntry($target) : $entry;
+        return $entry instanceof Closure || static::class !== self::class ? $this->getEntry($target) : $entry;
 
     }
 
@@ -330,9 +345,17 @@ class Container implements ContainerInterface
 
         $parameters = self::$classes[$class] ?? self::describeClass($class);
 
+        if ($parameters && static::class !== self::class && isset(self::$constructors[$class])) {
+            return $this->makeWithConstructor($class, self::$constructors[$class], $params);
+        }
+
         if (!$parameters) {
 
             if ($parameters === []) { // No constructor parameters
+
+                if (static::class !== self::class && isset(self::$constructors[$class])) {
+                    return $this->makeWithConstructor($class, self::$constructors[$class], $params);
+                }
 
                 /*
                  * A ReflectionException thrown by the constructor is wrapped in a ContainerException,
@@ -368,6 +391,42 @@ class Container implements ContainerInterface
         }
 
         // A ReflectionException thrown by the constructor is wrapped in a ContainerException (see above)
+
+        try {
+            return new $class(...$args);
+        } catch (ReflectionException $e) {
+            throw new ContainerException('Unable to make class: ' . $class, 0, $e);
+        }
+
+    }
+
+    /**
+     * Makes a class instance using resolveDependencies(), which subclasses may override.
+     *
+     * @param string $class
+     * @param ReflectionMethod $constructor
+     * @param array<mixed> $params
+     * @return object
+     * @throws ContainerException
+     * @throws NotFoundException
+     * @noinspection PhpRedundantCatchClauseInspection
+     */
+    private function makeWithConstructor(string $class, ReflectionMethod $constructor, array $params): object
+    {
+
+        if (isset($this->resolvingClasses[$class])) {
+            throw new ContainerException('Unable to make class: circular dependency detected (' . implode(' -> ', [...array_keys($this->resolvingClasses), $class]) . ')');
+        }
+
+        $this->resolvingClasses[$class] = true;
+
+        try {
+            $args = $this->resolveDependencies($constructor, $params);
+        } finally {
+            unset($this->resolvingClasses[$class]);
+        }
+
+        // A ReflectionException thrown by the constructor is wrapped in a ContainerException (see make())
 
         try {
             return new $class(...$args);
