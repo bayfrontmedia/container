@@ -6,6 +6,7 @@ use Closure;
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
 use ReflectionException;
+use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
 
@@ -18,17 +19,20 @@ class Container implements ContainerInterface
     /** @var array<string, mixed> ID => value */
     protected array $entries = [];
 
-    /** @var array<string, ReflectionClass<object>|null> Class => reflection (null if not instantiable) */
-    private array $reflections = [];
-
-    /** @var array<string, list<array{string, ?string, bool, bool, ReflectionParameter}>> Class => [name, class type, nullable, variadic, parameter] */
-    private array $parameters = [];
+    /**
+     * Constructor parameter details of instantiable classes, shared by all containers,
+     * or false if the class is not instantiable.
+     *
+     * @var array<string, list<array{string, ?string, ReflectionParameter}>|false>
+     *     Class => [name, class type, parameter]
+     */
+    private static array $classes = [];
 
     /** @var array<string, true> Classes currently being made */
     private array $resolvingClasses = [];
 
     /**
-     * Returns the ID of the entry which get() would return for a given ID or alias,
+     * Returns the ID of the entry which get() would return for a given alias,
      * or null if none exists.
      *
      * An alias takes precedence over an entry with the same name.
@@ -37,13 +41,13 @@ class Container implements ContainerInterface
      * @param string $id
      * @return string|null
      */
-    protected function resolveId(string $id): ?string
+    private function resolveAlias(string $id): ?string
     {
 
         $current = $id;
-        $hops = 0;
+        $hops = count($this->aliases);
 
-        while (isset($this->aliases[$current]) && $hops++ < count($this->aliases)) {
+        while (isset($this->aliases[$current]) && $hops-- > 0) {
 
             $current = $this->aliases[$current];
 
@@ -58,16 +62,44 @@ class Container implements ContainerInterface
     }
 
     /**
-     * Returns a cached reflection of an instantiable class, or null if the class cannot be instantiated.
+     * Returns the details of constructor parameters.
      *
-     * @param string $class
-     * @return ReflectionClass<object>|null
+     * @param ReflectionParameter[] $parameters
+     * @return list<array{string, ?string, ReflectionParameter}>
      */
-    protected function reflect(string $class): ?ReflectionClass
+    private static function describeParameters(array $parameters): array
     {
 
-        if (array_key_exists($class, $this->reflections)) {
-            return $this->reflections[$class];
+        $details = [];
+
+        foreach ($parameters as $parameter) {
+
+            $type = $parameter->getType();
+
+            $details[] = [
+                $parameter->name,
+                $type instanceof ReflectionNamedType && !$type->isBuiltin() ? $type->getName() : null,
+                $parameter
+            ];
+
+        }
+
+        return $details;
+
+    }
+
+    /**
+     * Returns the constructor parameter details of an instantiable class,
+     * or null if the class does not exist or is not instantiable.
+     *
+     * @param string $class
+     * @return list<array{string, ?string, ReflectionParameter}>|null
+     */
+    private static function describeClass(string $class): ?array
+    {
+
+        if (isset(self::$classes[$class])) {
+            return self::$classes[$class] === false ? null : self::$classes[$class];
         }
 
         if (!class_exists($class)) {
@@ -76,58 +108,31 @@ class Container implements ContainerInterface
 
         $reflection = new ReflectionClass($class);
 
-        return $this->reflections[$class] = $reflection->isInstantiable() ? $reflection : null;
+        if (!$reflection->isInstantiable()) {
+            self::$classes[$class] = false;
+            return null;
+        }
+
+        return self::$classes[$class] = self::describeParameters($reflection->getConstructor()?->getParameters() ?? []);
 
     }
 
     /**
-     * Returns cached constructor parameter details for a class.
+     * Resolve arguments for the given constructor parameter details.
      *
-     * @param ReflectionClass<object> $reflection
-     * @return list<array{string, ?string, bool, bool, ReflectionParameter}>
-     */
-    protected function getParameters(ReflectionClass $reflection): array
-    {
-
-        if (isset($this->parameters[$reflection->name])) {
-            return $this->parameters[$reflection->name];
-        }
-
-        $parameters = [];
-
-        foreach ($reflection->getConstructor()?->getParameters() ?? [] as $parameter) {
-
-            $type = $parameter->getType();
-
-            $parameters[] = [
-                $parameter->getName(),
-                $type instanceof ReflectionNamedType && !$type->isBuiltin() ? $type->getName() : null,
-                $type !== null && $type->allowsNull(),
-                $parameter->isVariadic(),
-                $parameter
-            ];
-
-        }
-
-        return $this->parameters[$reflection->name] = $parameters;
-
-    }
-
-    /**
-     * Resolve constructor arguments.
-     *
-     * @param ReflectionClass<object> $reflection
+     * @param string $class
+     * @param list<array{string, ?string, ReflectionParameter}> $parameters
      * @param array<mixed> $params
      * @return array<string, mixed>
      * @throws ContainerException
      * @throws NotFoundException
      */
-    protected function resolveArguments(ReflectionClass $reflection, array $params): array
+    private function resolveArguments(string $class, array $parameters, array $params): array
     {
 
         $args = [];
 
-        foreach ($this->getParameters($reflection) as [$name, $typeName, $nullable, $variadic, $parameter]) {
+        foreach ($parameters as [$name, $typeName, $parameter]) {
 
             // If a value was given for this parameter
 
@@ -142,16 +147,22 @@ class Container implements ContainerInterface
 
                 // Entry (or alias) exists in the container
 
-                $id = $this->resolveId($typeName);
+                if (!isset($this->aliases[$typeName])) {
 
-                if ($id !== null) {
+                    if (isset($this->entries[$typeName])) {
+                        $entry = $this->entries[$typeName];
+                        $args[$name] = $entry instanceof Closure ? $this->getEntry($typeName) : $entry;
+                        continue;
+                    }
+
+                } else if (null !== $id = $this->resolveAlias($typeName)) {
                     $args[$name] = $this->getEntry($id);
                     continue;
                 }
 
                 // Class is not in the container. Attempt to make it
 
-                if ($this->reflect($typeName) !== null) {
+                if (self::describeClass($typeName) !== null) {
                     $args[$name] = $this->make($typeName, $params);
                     continue;
                 }
@@ -163,23 +174,37 @@ class Container implements ContainerInterface
                 continue;
             }
 
-            if ($variadic) {
+            if ($parameter->isVariadic()) {
                 break; // Nothing to pass
             }
 
-            if ($nullable) {
+            if ($parameter->allowsNull() && $parameter->hasType()) {
                 $args[$name] = null;
                 continue;
             }
 
             // A value was not given, it cannot be resolved, and a default value is not available
 
-            throw new ContainerException('Unable to resolve parameter ($' . $name . ') for class: ' . $reflection->getName());
+            throw new ContainerException('Unable to resolve parameter ($' . $name . ') for class: ' . $class);
 
         }
 
         return $args;
 
+    }
+
+    /**
+     * Resolve dependencies.
+     *
+     * @param ReflectionMethod $constructor
+     * @param array<mixed> $params
+     * @return array<string, mixed>
+     * @throws ContainerException
+     * @throws NotFoundException
+     */
+    protected function resolveDependencies(ReflectionMethod $constructor, array $params = []): array
+    {
+        return $this->resolveArguments($constructor->getDeclaringClass()->getName(), self::describeParameters($constructor->getParameters()), $params);
     }
 
     /**
@@ -254,13 +279,35 @@ class Container implements ContainerInterface
     public function get(string $id): mixed
     {
 
-        $resolvedId = $this->resolveId($id);
+        if (!isset($this->aliases[$id])) {
 
-        if ($resolvedId === null) {
-            throw new NotFoundException($id);
+            if (!isset($this->entries[$id])) {
+                throw new NotFoundException($id);
+            }
+
+            $entry = $this->entries[$id];
+
+            return $entry instanceof Closure ? $this->getEntry($id) : $entry;
+
         }
 
-        return $this->getEntry($resolvedId);
+        // Alias
+
+        $target = $this->aliases[$id];
+
+        if (!isset($this->entries[$target])) {
+
+            $target = $this->resolveAlias($id);
+
+            if ($target === null) {
+                throw new NotFoundException($id);
+            }
+
+        }
+
+        $entry = $this->entries[$target];
+
+        return $entry instanceof Closure ? $this->getEntry($target) : $entry;
 
     }
 
@@ -280,13 +327,19 @@ class Container implements ContainerInterface
     public function make(string $class, array $params = []): mixed
     {
 
-        if (isset($this->resolvingClasses[$class])) {
-            throw new ContainerException('Unable to make class: circular dependency detected (' . implode(' -> ', [...array_keys($this->resolvingClasses), $class]) . ')');
-        }
+        $parameters = self::$classes[$class] ?? self::describeClass($class);
 
-        $reflection = $this->reflect($class);
+        if (!$parameters) {
 
-        if ($reflection === null) {
+            if ($parameters === []) { // No constructor parameters
+
+                try {
+                    return new $class();
+                } catch (ReflectionException $e) {
+                    throw new ContainerException('Unable to make class: ' . $class, 0, $e);
+                }
+
+            }
 
             if (!class_exists($class)) {
                 throw new ContainerException('Unable to make class: class (' . $class . ') does not exist');
@@ -296,16 +349,20 @@ class Container implements ContainerInterface
 
         }
 
+        if (isset($this->resolvingClasses[$class])) {
+            throw new ContainerException('Unable to make class: circular dependency detected (' . implode(' -> ', [...array_keys($this->resolvingClasses), $class]) . ')');
+        }
+
         $this->resolvingClasses[$class] = true;
 
         try {
-            $args = $this->resolveArguments($reflection, $params);
+            $args = $this->resolveArguments($class, $parameters, $params);
         } finally {
             unset($this->resolvingClasses[$class]);
         }
 
         try {
-            return $reflection->newInstanceArgs($args);
+            return new $class(...$args);
         } catch (ReflectionException $e) {
             throw new ContainerException('Unable to make class: ' . $class, 0, $e);
         }

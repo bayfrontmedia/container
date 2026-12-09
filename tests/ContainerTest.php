@@ -6,6 +6,7 @@ use Bayfront\Container\Container;
 use Bayfront\Container\ContainerException;
 use Bayfront\Container\NotFoundException;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use stdClass;
 
 class ContainerTest extends TestCase
@@ -296,6 +297,35 @@ class ContainerTest extends TestCase
         $this->expectException(ContainerException::class);
         $this->expectExceptionMessage('circular dependency detected (' . CircularA::class . ' -> ' . CircularB::class . ' -> ' . CircularA::class . ')');
         $this->container->make(CircularA::class);
+    }
+
+    public function testResolveDependenciesIsAvailableToSubclasses(): void
+    {
+        $container = new class extends Container {
+            /**
+             * @return array<string, mixed>
+             */
+            public function dependencies(): array
+            {
+                $constructor = (new ReflectionClass(WithDependency::class))->getConstructor();
+                return $constructor === null ? [] : $this->resolveDependencies($constructor, ['name' => 'x']);
+            }
+        };
+
+        $args = $container->dependencies();
+        $this->assertInstanceOf(NoConstructor::class, $args['dep']);
+        $this->assertSame('x', $args['name']);
+    }
+
+    public function testContainersDoNotShareEntriesWhenMaking(): void
+    {
+        $dep = new NoConstructor();
+        $this->container->set(NoConstructor::class, $dep);
+        $this->container->make(WithDependency::class, ['name' => 'x']);
+
+        $obj = (new Container())->make(WithDependency::class, ['name' => 'x']);
+        $this->assertInstanceOf(WithDependency::class, $obj);
+        $this->assertNotSame($dep, $obj->dep);
     }
 
     public function testMakeCanBeRetriedAfterFailure(): void
