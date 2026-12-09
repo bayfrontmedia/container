@@ -7,6 +7,7 @@ use Bayfront\Container\ContainerException;
 use Bayfront\Container\NotFoundException;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use ReflectionException;
 use stdClass;
 
 class ContainerTest extends TestCase
@@ -292,6 +293,19 @@ class ContainerTest extends TestCase
         $this->container->make(PrivateConstructor::class);
     }
 
+    public function testReflectionExceptionFromConstructorIsWrapped(): void
+    {
+        foreach ([ThrowsReflectionException::class, ThrowsReflectionExceptionWithDependency::class] as $class) {
+            try {
+                $this->container->make($class);
+                $this->fail('ContainerException was not thrown');
+            } catch (ContainerException $e) {
+                $this->assertSame('Unable to make class: ' . $class, $e->getMessage());
+                $this->assertInstanceOf(ReflectionException::class, $e->getPrevious());
+            }
+        }
+    }
+
     public function testCircularDependencyThrows(): void
     {
         $this->expectException(ContainerException::class);
@@ -439,5 +453,27 @@ class CircularB
 {
     public function __construct(public CircularA $a)
     {
+    }
+}
+
+class ThrowsReflectionException
+{
+    /**
+     * @throws ReflectionException
+     */
+    public function __construct()
+    {
+        throw new ReflectionException('From constructor');
+    }
+}
+
+class ThrowsReflectionExceptionWithDependency
+{
+    /**
+     * @throws ReflectionException
+     */
+    public function __construct(public NoConstructor $dep)
+    {
+        throw new ReflectionException('From constructor');
     }
 }

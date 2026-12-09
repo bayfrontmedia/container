@@ -1,4 +1,4 @@
-<?php
+<?php /** @noinspection PhpPluralMixedCanBeReplacedWithArrayInspection */
 
 namespace Bayfront\Container;
 
@@ -217,7 +217,7 @@ class Container implements ContainerInterface
      * @return void
      * @throws ContainerException
      */
-    public function set(string $id, $value, bool $overwrite = false): void
+    public function set(string $id, mixed $value, bool $overwrite = false): void
     {
 
         if ($overwrite === false && $this->has($id)) {
@@ -323,6 +323,7 @@ class Container implements ContainerInterface
      * @return mixed
      * @throws ContainerException
      * @throws NotFoundException
+     * @noinspection PhpRedundantCatchClauseInspection
      */
     public function make(string $class, array $params = []): mixed
     {
@@ -332,6 +333,11 @@ class Container implements ContainerInterface
         if (!$parameters) {
 
             if ($parameters === []) { // No constructor parameters
+
+                /*
+                 * A ReflectionException thrown by the constructor is wrapped in a ContainerException,
+                 * as it was when instantiating via ReflectionClass::newInstanceArgs().
+                 */
 
                 try {
                     return new $class();
@@ -360,6 +366,8 @@ class Container implements ContainerInterface
         } finally {
             unset($this->resolvingClasses[$class]);
         }
+
+        // A ReflectionException thrown by the constructor is wrapped in a ContainerException (see above)
 
         try {
             return new $class(...$args);
